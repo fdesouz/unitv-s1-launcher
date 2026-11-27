@@ -1,5 +1,6 @@
 package br.com.unitv.home
 
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -86,12 +87,21 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val featuredPkg = HomePrefs.featured(this)
-        if (!featuredPkg.isNullOrEmpty()) {
-            val app = allApps.firstOrNull { it.pkg == featuredPkg }
-            if (app != null) {
-                val featured = HomePrefs.Row("featured", "Destaque", mutableListOf(app.pkg))
-                rows.add(0, featured)
+        val featuredApp = allApps.firstOrNull { it.pkg == featuredPkg }
+
+        if (featuredApp != null) {
+            findViewById<View>(R.id.hero).visibility = View.VISIBLE
+            findViewById<TextView>(R.id.hero_name).text = featuredApp.label
+            findViewById<ImageView>(R.id.hero_icon).setImageDrawable(
+                packageManager.getApplicationIcon(featuredApp.pkg)
+            )
+            findViewById<View>(R.id.hero).setOnClickListener { openApp(featuredApp.pkg) }
+            findViewById<View>(R.id.hero).setOnLongClickListener {
+                showAppOptions(featuredApp.pkg)
+                true
             }
+        } else {
+            findViewById<View>(R.id.hero).visibility = View.GONE
         }
 
         adapter.submit(rows, visible)
@@ -176,6 +186,12 @@ class HomeActivity : AppCompatActivity() {
             val info = try { pm.getApplicationInfo(pkg, 0) } catch (e: Exception) { return }
             holder.name.text = pm.getApplicationLabel(info).toString()
             holder.icon.setImageDrawable(pm.getApplicationIcon(pkg))
+
+            holder.itemView.setOnFocusChangeListener { v, focused ->
+                val scale = if (focused) 1.08f else 1.0f
+                ObjectAnimator.ofFloat(v, View.SCALE_X, scale).setDuration(140).start()
+                ObjectAnimator.ofFloat(v, View.SCALE_Y, scale).setDuration(140).start()
+            }
 
             holder.itemView.setOnClickListener { openApp(pkg) }
             holder.itemView.setOnLongClickListener {
