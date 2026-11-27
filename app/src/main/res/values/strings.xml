@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">UnitV Home</string>
+    <string name="favorites">Favoritos</string>
+    <string name="all_apps">Todos os aplicativos</string>
+    <string name="settings">Configurações</string>
+    <string name="wifi">Wi‑Fi</string>
+    <string name="bluetooth">Bluetooth</string>
+    <string name="files">Arquivos</string>
+    <string name="clean_ram">Limpar RAM</string>
+    <string name="search_hint">Buscar aplicativo</string>
+    <string name="no_apps">Nenhum aplicativo encontrado</string>
+</resources>
