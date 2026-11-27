@@ -1,60 +1,65 @@
 package br.com.unitv.home
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class RowConfig(val title: String, val packages: MutableList<String>)
-
-data class HomeConfig(
-    var featured: String?,
-    val rows: MutableList<RowConfig>,
-    val hidden: MutableSet<String>
-)
-
 object HomePrefs {
-    private const val PREFS = "unitv_home_config"
-    private const val KEY_CONFIG = "config"
+    private const val FILE = "unitv_home"
 
-    fun load(context: Context): HomeConfig {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_CONFIG, null) ?: return HomeConfig(null, mutableListOf(), mutableSetOf())
+    data class Row(val id: String, val title: String, val apps: MutableList<String>)
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun rows(context: Context): MutableList<Row> {
+        val raw = prefs(context).getString("rows", null) ?: return defaultRows()
         return try {
-            val json = JSONObject(raw)
-            val rows = mutableListOf<RowConfig>()
-            val rowsArray = json.optJSONArray("rows") ?: JSONArray()
-            for (i in 0 until rowsArray.length()) {
-                val row = rowsArray.getJSONObject(i)
-                val packages = mutableListOf<String>()
-                val packagesArray = row.optJSONArray("packages") ?: JSONArray()
-                for (j in 0 until packagesArray.length()) packages.add(packagesArray.getString(j))
-                rows.add(RowConfig(row.getString("title"), packages))
+            val array = JSONArray(raw)
+            val out = mutableListOf<Row>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val apps = mutableListOf<String>()
+                val a = o.getJSONArray("apps")
+                for (j in 0 until a.length()) apps.add(a.getString(j))
+                out.add(Row(o.getString("id"), o.getString("title"), apps))
             }
-            val hidden = mutableSetOf<String>()
-            val hiddenArray = json.optJSONArray("hidden") ?: JSONArray()
-            for (i in 0 until hiddenArray.length()) hidden.add(hiddenArray.getString(i))
-            HomeConfig(json.optString("featured", null), rows, hidden)
+            if (out.isEmpty()) defaultRows() else out
         } catch (e: Exception) {
-            HomeConfig(null, mutableListOf(), mutableSetOf())
+            defaultRows()
         }
     }
 
-    fun save(context: Context, config: HomeConfig) {
-        val json = JSONObject()
-        json.put("featured", config.featured ?: "")
-        val rowsArray = JSONArray()
-        config.rows.forEach { row ->
-            val rowJson = JSONObject()
-            rowJson.put("title", row.title)
-            val packagesArray = JSONArray()
-            row.packages.forEach { packagesArray.put(it) }
-            rowJson.put("packages", packagesArray)
-            rowsArray.put(rowJson)
+    fun save(context: Context, rows: List<Row>) {
+        val array = JSONArray()
+        for (r in rows) {
+            val o = JSONObject()
+            o.put("id", r.id)
+            o.put("title", r.title)
+            val a = JSONArray()
+            for (p in r.apps) a.put(p)
+            o.put("apps", a)
+            array.put(o)
         }
-        json.put("rows", rowsArray)
-        val hiddenArray = JSONArray()
-        config.hidden.forEach { hiddenArray.put(it) }
-        json.put("hidden", hiddenArray)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CONFIG, json.toString()).apply()
+        prefs(context).edit().putString("rows", array.toString()).apply()
     }
+
+    fun hidden(context: Context): MutableSet<String> =
+        prefs(context).getStringSet("hidden", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    fun setHidden(context: Context, hidden: Set<String>) {
+        prefs(context).edit().putStringSet("hidden", hidden).apply()
+    }
+
+    fun featured(context: Context): String? = prefs(context).getString("featured", null)
+
+    fun setFeatured(context: Context, pkg: String?) {
+        prefs(context).edit().putString("featured", pkg).apply()
+    }
+
+    private fun defaultRows() = mutableListOf(
+        Row("favorites", "Favoritos", mutableListOf()),
+        Row("apps", "Todos os aplicativos", mutableListOf())
+    )
 }

@@ -1,13 +1,8 @@
 package br.com.unitv.home
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.graphics.drawable.Drawable
-import android.net.ConnectivityManager
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
@@ -22,246 +17,177 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class HomeActivity : AppCompatActivity() {
 
-    private lateinit var rows: RecyclerView
-    private lateinit var search: EditText
-    private lateinit var clock: TextView
-    private lateinit var date: TextView
-    private lateinit var network: TextView
+    private lateinit var adapter: RowAdapter
+    private var allApps = mutableListOf<AppInfo>()
+    private var query = ""
 
-    private var installed: List<AppInfo> = emptyList()
-    private var config = HomeConfig(null, mutableListOf(), mutableSetOf())
-    private var tickRegistered = false
-
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR"))
-
-    private val tickReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) = updateClock()
-    }
+    data class AppInfo(val label: String, val pkg: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
-        rows = findViewById(R.id.rows)
-        search = findViewById(R.id.search)
-        clock = findViewById(R.id.clock)
-        date = findViewById(R.id.date)
-        network = findViewById(R.id.network)
-        rows.layoutManager = LinearLayoutManager(this)
-        rows.setHasFixedSize(false)
+
+        loadApps()
+
+        val search = findViewById<EditText>(R.id.search)
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = refresh()
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString()?.trim()?.lowercase() ?: ""
+                refresh()
+            }
         })
+
+        val rows = findViewById<RecyclerView>(R.id.rows)
+        rows.layoutManager = LinearLayoutManager(this)
+        adapter = RowAdapter()
+        rows.adapter = adapter
+
+        findViewById<View>(R.id.settings).setOnClickListener {
+            startActivity(Intent(this, EditActivity::class.java))
+        }
+
+        refresh()
     }
 
     override fun onResume() {
         super.onResume()
-        registerReceiver(tickReceiver, IntentFilter(Intent.ACTION_TIME_TICK))
-        tickRegistered = true
-        loadInstalled()
-        config = HomePrefs.load(this)
+        loadApps()
         refresh()
-        updateClock()
-        updateNetwork()
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (tickRegistered) {
-            unregisterReceiver(tickReceiver)
-            tickRegistered = false
-        }
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            openEditor()
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (search.text.isNotEmpty()) {
-            search.setText("")
-        }
-    }
-
-    private fun loadInstalled() {
+    private fun loadApps() {
         val pm = packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        installed = pm.queryIntentActivities(intent, 0)
-            .mapNotNull {
-                val pkg = it.activityInfo.packageName
-                if (pkg == packageName) null else AppInfo(it.loadLabel(pm).toString(), pkg, it.loadIcon(pm))
-            }
-            .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase(Locale.getDefault()) }
+        val list = pm.queryIntentActivities(intent, 0)
+        val hidden = HomePrefs.hidden(this)
+        allApps = list.mapNotNull {
+            val pkg = it.activityInfo.packageName
+            if (pkg == packageName || hidden.contains(pkg)) return@mapNotNull null
+            AppInfo(pm.getApplicationLabel(it.activityInfo.applicationInfo).toString(), pkg)
+        }.sortedBy { it.label.lowercase() }.toMutableList()
     }
+
+    private fun visibleApps(): List<AppInfo> =
+        if (query.isEmpty()) allApps else allApps.filter { it.label.lowercase().contains(query) }
 
     private fun refresh() {
-        val query = search.text.toString().trim()
-        val byPkg = installed.associateBy { it.packageName }
-        fun matches(a: AppInfo) = query.isEmpty() || a.label.contains(query, true)
+        val rows = HomePrefs.rows(this).toMutableList()
+        val visible = visibleApps()
 
-        val list = mutableListOf<Row>()
-        list.add(Row("Atalhos", emptyList(), shortcuts()))
-
-        config.featured?.takeIf { it.isNotEmpty() && query.isEmpty() }?.let { pkg ->
-            byPkg[pkg]?.let { list.add(Row("Destaque", listOf(it), emptyList())) }
-        }
-
-        val shown = mutableSetOf<String>()
-        config.rows.forEach { r ->
-            val apps = r.packages.mapNotNull { byPkg[it] }
-                .filter { it.packageName !in config.hidden && matches(it) }
-            if (apps.isNotEmpty()) {
-                list.add(Row(r.title, apps, emptyList()))
-                shown.addAll(apps.map { it.packageName })
+        rows.forEach { row ->
+            if (row.id == "apps") {
+                row.apps.clear()
+                row.apps.addAll(visible.map { it.pkg })
             }
         }
 
-        val rest = installed.filter { it.packageName !in config.hidden && it.packageName !in shown && matches(it) }
-        if (rest.isNotEmpty()) list.add(Row("Todos os aplicativos", rest, emptyList()))
-
-        rows.adapter = RowAdapter(list)
-    }
-
-    private fun shortcuts() = listOf(
-        Shortcut("Personalizar") { openEditor() },
-        Shortcut("Wi-Fi") { openSystem(Settings.ACTION_WIFI_SETTINGS) },
-        Shortcut("Bluetooth") { openSystem(Settings.ACTION_BLUETOOTH_SETTINGS) },
-        Shortcut("Configurações") { openSystem(Settings.ACTION_SETTINGS) }
-    )
-
-    private fun openEditor() = openInternal("br.com.unitv.home.EditActivity", null)
-
-    private fun openInternal(className: String, pkg: String?) {
-        try {
-            val i = Intent().setClassName(this, className)
-            if (pkg != null) i.putExtra("package", pkg)
-            startActivity(i)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Tela de personalização indisponível", Toast.LENGTH_SHORT).show()
+        val featuredPkg = HomePrefs.featured(this)
+        if (!featuredPkg.isNullOrEmpty()) {
+            val app = allApps.firstOrNull { it.pkg == featuredPkg }
+            if (app != null) {
+                val featured = HomePrefs.Row("featured", "Destaque", mutableListOf(app.pkg))
+                rows.add(0, featured)
+            }
         }
+
+        adapter.submit(rows, visible)
     }
 
-    private fun openSystem(action: String) {
+    private fun openApp(pkg: String) {
         try {
-            startActivity(Intent(action))
+            startActivity(packageManager.getLaunchIntentForPackage(pkg))
         } catch (e: Exception) {
             Toast.makeText(this, "Não foi possível abrir", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun launch(app: AppInfo) {
-        val i = packageManager.getLaunchIntentForPackage(app.packageName)
-        if (i == null) {
-            Toast.makeText(this, "Não foi possível abrir ${app.label}", Toast.LENGTH_SHORT).show()
-            return
-        }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(i)
-    }
-
-    private fun showOptions(app: AppInfo) {
-        val items = arrayOf("Abrir", "Definir como destaque", "Adicionar/remover de fileira", "Ocultar da Home")
+    private fun showAppOptions(pkg: String) {
+        val options = arrayOf("Abrir", "Definir como destaque", "Ocultar aplicativo")
         AlertDialog.Builder(this)
-            .setTitle(app.label)
-            .setItems(items) { _, which ->
+            .setTitle("Opções do aplicativo")
+            .setItems(options) { _, which ->
                 when (which) {
-                    0 -> launch(app)
-                    1 -> { config.featured = app.packageName; HomePrefs.save(this, config); refresh() }
-                    2 -> openInternal("br.com.unitv.home.RowEditActivity", app.packageName)
-                    3 -> { config.hidden.add(app.packageName); HomePrefs.save(this, config); refresh() }
+                    0 -> openApp(pkg)
+                    1 -> {
+                        HomePrefs.setFeatured(this, pkg)
+                        refresh()
+                    }
+                    2 -> {
+                        val hidden = HomePrefs.hidden(this)
+                        hidden.add(pkg)
+                        HomePrefs.setHidden(this, hidden)
+                        loadApps()
+                        refresh()
+                    }
                 }
             }
             .show()
     }
 
-    private fun updateClock() {
-        val now = Date()
-        clock.text = timeFormat.format(now)
-        date.text = dateFormat.format(now).replaceFirstChar { it.uppercase(Locale.getDefault()) }
-    }
+    inner class RowAdapter : RecyclerView.Adapter<RowAdapter.RowVH>() {
+        private var rows = listOf<HomePrefs.Row>()
+        private var apps = listOf<AppInfo>()
 
-    @Suppress("DEPRECATION")
-    private fun updateNetwork() {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val info = cm.activeNetworkInfo
-        network.text = when {
-            info == null || !info.isConnected -> "Sem internet"
-            info.type == ConnectivityManager.TYPE_WIFI -> "Wi-Fi conectado"
-            info.type == ConnectivityManager.TYPE_ETHERNET -> "Ethernet conectada"
-            else -> "Conectado"
+        fun submit(newRows: List<HomePrefs.Row>, newApps: List<AppInfo>) {
+            rows = newRows
+            apps = newApps
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowVH {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_row, parent, false)
+            return RowVH(v)
+        }
+
+        override fun getItemCount() = rows.size
+
+        override fun onBindViewHolder(holder: RowVH, position: Int) {
+            val row = rows[position]
+            holder.title.text = row.title
+            holder.apps.layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
+            holder.apps.adapter = AppAdapter(row, apps)
+        }
+
+        inner class RowVH(v: View) : RecyclerView.ViewHolder(v) {
+            val title: TextView = v.findViewById(R.id.title)
+            val apps: RecyclerView = v.findViewById(R.id.apps)
         }
     }
 
-    data class AppInfo(val label: String, val packageName: String, val icon: Drawable)
-    data class Shortcut(val label: String, val action: () -> Unit)
-    data class Row(val title: String, val apps: List<AppInfo>, val shortcuts: List<Shortcut>)
+    inner class AppAdapter(private val row: HomePrefs.Row, private val apps: List<AppInfo>) :
+        RecyclerView.Adapter<AppAdapter.AppVH>() {
 
-    inner class RowAdapter(private val data: List<Row>) : RecyclerView.Adapter<RowVH>() {
-        override fun onCreateViewHolder(p: ViewGroup, t: Int) =
-            RowVH(LayoutInflater.from(p.context).inflate(R.layout.item_row, p, false))
-        override fun getItemCount() = data.size
-        override fun onBindViewHolder(h: RowVH, i: Int) = h.bind(data[i])
-    }
-
-    inner class RowVH(v: View) : RecyclerView.ViewHolder(v) {
-        private val title: TextView = v.findViewById(R.id.title)
-        private val list: RecyclerView = v.findViewById(R.id.apps)
-        fun bind(row: Row) {
-            title.text = row.title
-            list.layoutManager = LinearLayoutManager(this@HomeActivity, LinearLayoutManager.HORIZONTAL, false)
-            list.adapter = if (row.shortcuts.isNotEmpty()) ShortcutAdapter(row.shortcuts) else AppAdapter(row.apps)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppVH {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
+            return AppVH(v)
         }
-    }
 
-    inner class AppAdapter(private val data: List<AppInfo>) : RecyclerView.Adapter<AppVH>() {
-        override fun onCreateViewHolder(p: ViewGroup, t: Int) =
-            AppVH(LayoutInflater.from(p.context).inflate(R.layout.item_app, p, false))
-        override fun getItemCount() = data.size
-        override fun onBindViewHolder(h: AppVH, i: Int) = h.bind(data[i])
-    }
-
-    inner class AppVH(v: View) : RecyclerView.ViewHolder(v) {
-        private val icon: ImageView = v.findViewById(R.id.icon)
-        private val name: TextView = v.findViewById(R.id.name)
-        fun bind(app: AppInfo) {
-            icon.setImageDrawable(app.icon)
-            name.text = app.label
-            itemView.isFocusable = true
-            itemView.isClickable = true
-            itemView.isLongClickable = true
-            itemView.setOnClickListener { launch(app) }
-            itemView.setOnLongClickListener { showOptions(app); true }
+        override fun getItemCount(): Int {
+            return if (row.id == "apps") apps.size else row.apps.size
         }
-    }
 
-    inner class ShortcutAdapter(private val data: List<Shortcut>) : RecyclerView.Adapter<ShortcutVH>() {
-        override fun onCreateViewHolder(p: ViewGroup, t: Int) =
-            ShortcutVH(LayoutInflater.from(p.context).inflate(R.layout.item_shortcut, p, false))
-        override fun getItemCount() = data.size
-        override fun onBindViewHolder(h: ShortcutVH, i: Int) = h.bind(data[i])
-    }
+        override fun onBindViewHolder(holder: AppVH, position: Int) {
+            val pkg = if (row.id == "apps") apps[position].pkg else row.apps[position]
+            val pm = packageManager
+            val info = try { pm.getApplicationInfo(pkg, 0) } catch (e: Exception) { return }
+            holder.name.text = pm.getApplicationLabel(info).toString()
+            holder.icon.setImageDrawable(pm.getApplicationIcon(pkg))
 
-    inner class ShortcutVH(v: View) : RecyclerView.ViewHolder(v) {
-        private val name: TextView = v.findViewById(R.id.name)
-        fun bind(s: Shortcut) {
-            name.text = s.label
-            itemView.isFocusable = true
-            itemView.isClickable = true
-            itemView.setOnClickListener { s.action() }
+            holder.itemView.setOnClickListener { openApp(pkg) }
+            holder.itemView.setOnLongClickListener {
+                showAppOptions(pkg)
+                true
+            }
+        }
+
+        inner class AppVH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.icon)
+            val name: TextView = v.findViewById(R.id.name)
         }
     }
 }

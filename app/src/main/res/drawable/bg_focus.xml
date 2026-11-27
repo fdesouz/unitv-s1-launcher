@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape>
-            <solid android:color="@color/surface_focused" />
-            <stroke android:width="3dp" android:color="@color/stroke_focused" />
-            <corners android:radius="14dp" />
-        </shape>
+        <ripple android:color="#334C8DFF">
+            <item>
+                <shape>
+                    <solid android:color="@color/surface_focused" />
+                    <stroke android:width="3dp" android:color="@color/stroke_focused" />
+                    <corners android:radius="16dp" />
+                </shape>
+            </item>
+        </ripple>
     </item>
     <item>
         <shape>
             <solid android:color="@android:color/transparent" />
-            <corners android:radius="14dp" />
+            <corners android:radius="16dp" />
         </shape>
     </item>
 </selector>
