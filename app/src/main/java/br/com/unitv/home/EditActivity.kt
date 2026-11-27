@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -78,15 +79,19 @@ class EditActivity : AppCompatActivity() {
             }
 
             holder.rename.setOnClickListener {
-                val input = android.widget.EditText(this@EditActivity)
+                val input = EditText(this@EditActivity)
                 input.setText(row.title)
                 AlertDialog.Builder(this@EditActivity)
                     .setTitle("Renomear fileira")
                     .setView(input)
                     .setPositiveButton("Salvar") { _, _ ->
                         val updated = HomePrefs.rows(this@EditActivity)
-                        updated.firstOrNull { it.id == row.id }?.title = input.text.toString().ifBlank { "Fileira" }
-                        HomePrefs.save(this@EditActivity, updated)
+                        val index = updated.indexOfFirst { it.id == row.id }
+                        if (index >= 0) {
+                            val newName = input.text.toString().ifBlank { "Fileira" }
+                            updated[index] = updated[index].copy(title = newName)
+                            HomePrefs.save(this@EditActivity, updated)
+                        }
                         refresh()
                     }
                     .setNegativeButton("Cancelar", null)
