@@ -78,11 +78,18 @@ class HomeActivity : AppCompatActivity() {
     private fun refresh() {
         val rows = HomePrefs.rows(this).toMutableList()
         val visible = visibleApps()
+        val favorites = HomePrefs.favorites(this)
 
         rows.forEach { row ->
-            if (row.id == "apps") {
-                row.apps.clear()
-                row.apps.addAll(visible.map { it.pkg })
+            when (row.id) {
+                "favorites" -> {
+                    row.apps.clear()
+                    row.apps.addAll(favorites)
+                }
+                "apps" -> {
+                    row.apps.clear()
+                    row.apps.addAll(visible.map { it.pkg })
+                }
             }
         }
 
@@ -116,17 +123,29 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun showAppOptions(pkg: String) {
-        val options = arrayOf("Abrir", "Definir como destaque", "Ocultar aplicativo")
+        val isFavorite = HomePrefs.isFavorite(this, pkg)
+        val favoriteLabel = if (isFavorite) "Remover dos favoritos" else "Adicionar aos favoritos"
+        val options = arrayOf("Abrir", favoriteLabel, "Definir como destaque", "Ocultar aplicativo")
+
         AlertDialog.Builder(this)
             .setTitle("Opções do aplicativo")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> openApp(pkg)
                     1 -> {
-                        HomePrefs.setFeatured(this, pkg)
+                        val added = HomePrefs.toggleFavorite(this, pkg)
+                        Toast.makeText(
+                            this,
+                            if (added) "Adicionado aos favoritos" else "Removido dos favoritos",
+                            Toast.LENGTH_SHORT
+                        ).show()
                         refresh()
                     }
                     2 -> {
+                        HomePrefs.setFeatured(this, pkg)
+                        refresh()
+                    }
+                    3 -> {
                         val hidden = HomePrefs.hidden(this)
                         hidden.add(pkg)
                         HomePrefs.setHidden(this, hidden)
@@ -189,8 +208,8 @@ class HomeActivity : AppCompatActivity() {
 
             holder.itemView.setOnFocusChangeListener { v, focused ->
                 val scale = if (focused) 1.08f else 1.0f
-                ObjectAnimator.ofFloat(v, View.SCALE_X, scale).setDuration(140).start()
-                ObjectAnimator.ofFloat(v, View.SCALE_Y, scale).setDuration(140).start()
+                ObjectAnimator.ofFloat(v, View.SCALE_X, scale).setDuration(120).start()
+                ObjectAnimator.ofFloat(v, View.SCALE_Y, scale).setDuration(120).start()
             }
 
             holder.itemView.setOnClickListener { openApp(pkg) }

@@ -52,6 +52,28 @@ object HomePrefs {
         prefs(context).edit().putStringSet("hidden", hidden).apply()
     }
 
+    fun favorites(context: Context): MutableSet<String> =
+        prefs(context).getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    fun setFavorites(context: Context, favorites: Set<String>) {
+        prefs(context).edit().putStringSet("favorites", favorites).apply()
+    }
+
+    fun isFavorite(context: Context, pkg: String): Boolean = favorites(context).contains(pkg)
+
+    fun toggleFavorite(context: Context, pkg: String): Boolean {
+        val favorites = favorites(context)
+        val added = if (favorites.contains(pkg)) {
+            favorites.remove(pkg)
+            false
+        } else {
+            favorites.add(pkg)
+            true
+        }
+        setFavorites(context, favorites)
+        return added
+    }
+
     fun featured(context: Context): String? = prefs(context).getString("featured", null)
 
     fun setFeatured(context: Context, pkg: String?) {
