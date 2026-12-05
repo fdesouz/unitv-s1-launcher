@@ -3,28 +3,42 @@ package br.com.unitv.home
 import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
+import android.os.Handler
+import android.os.Looper
+import android.text.format.DateFormat
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.util.Date
 
 class HomeActivity : AppCompatActivity() {
 
-    private lateinit var adapter: RowAdapter
+    private lateinit var dockAdapter: DockAdapter
+    private lateinit var gridAdapter: GridAdapter
     private var allApps = mutableListOf<AppInfo>()
-    private var query = ""
 
     data class AppInfo(val label: String, val pkg: String)
+
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private val clockRunnable = object : Runnable {
+        override fun run() {
+            updateClock()
+            clockHandler.postDelayed(this, 30_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,20 +46,15 @@ class HomeActivity : AppCompatActivity() {
 
         loadApps()
 
-        val search = findViewById<EditText>(R.id.search)
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                query = s?.toString()?.trim()?.lowercase() ?: ""
-                refresh()
-            }
-        })
+        val dock = findViewById<RecyclerView>(R.id.dock)
+        dock.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        dockAdapter = DockAdapter()
+        dock.adapter = dockAdapter
 
-        val rows = findViewById<RecyclerView>(R.id.rows)
-        rows.layoutManager = LinearLayoutManager(this)
-        adapter = RowAdapter()
-        rows.adapter = adapter
+        val grid = findViewById<RecyclerView>(R.id.apps_grid)
+        grid.layoutManager = GridLayoutManager(this, 6)
+        gridAdapter = GridAdapter()
+        grid.adapter = gridAdapter
 
         findViewById<View>(R.id.settings).setOnClickListener {
             startActivity(Intent(this, EditActivity::class.java))
@@ -58,6 +67,20 @@ class HomeActivity : AppCompatActivity() {
         super.onResume()
         loadApps()
         refresh()
+        clockHandler.post(clockRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        clockHandler.removeCallbacks(clockRunnable)
+    }
+
+    private fun updateClock() {
+        val now = Date()
+        findViewById<TextView>(R.id.clock).text =
+            DateFormat.getTimeFormat(this).format(now)
+        findViewById<TextView>(R.id.date).text =
+            DateFormat.getDateFormat(this).format(now)
     }
 
     private fun loadApps() {
@@ -65,6 +88,7 @@ class HomeActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val list = pm.queryIntentActivities(intent, 0)
         val hidden = HomePrefs.hidden(this)
+
         allApps = list.mapNotNull {
             val pkg = it.activityInfo.packageName
             if (pkg == packageName || hidden.contains(pkg)) return@mapNotNull null
@@ -72,46 +96,13 @@ class HomeActivity : AppCompatActivity() {
         }.sortedBy { it.label.lowercase() }.toMutableList()
     }
 
-    private fun visibleApps(): List<AppInfo> =
-        if (query.isEmpty()) allApps else allApps.filter { it.label.lowercase().contains(query) }
-
     private fun refresh() {
-        val rows = HomePrefs.rows(this).toMutableList()
-        val visible = visibleApps()
         val favorites = HomePrefs.favorites(this)
+            .mapNotNull { pkg -> allApps.firstOrNull { it.pkg == pkg } }
 
-        rows.forEach { row ->
-            when (row.id) {
-                "favorites" -> {
-                    row.apps.clear()
-                    row.apps.addAll(favorites)
-                }
-                "apps" -> {
-                    row.apps.clear()
-                    row.apps.addAll(visible.map { it.pkg })
-                }
-            }
-        }
-
-        val featuredPkg = HomePrefs.featured(this)
-        val featuredApp = allApps.firstOrNull { it.pkg == featuredPkg }
-
-        if (featuredApp != null) {
-            findViewById<View>(R.id.hero).visibility = View.VISIBLE
-            findViewById<TextView>(R.id.hero_name).text = featuredApp.label
-            findViewById<ImageView>(R.id.hero_icon).setImageDrawable(
-                packageManager.getApplicationIcon(featuredApp.pkg)
-            )
-            findViewById<View>(R.id.hero).setOnClickListener { openApp(featuredApp.pkg) }
-            findViewById<View>(R.id.hero).setOnLongClickListener {
-                showAppOptions(featuredApp.pkg)
-                true
-            }
-        } else {
-            findViewById<View>(R.id.hero).visibility = View.GONE
-        }
-
-        adapter.submit(rows, visible)
+        dockAdapter.submit(favorites)
+        gridAdapter.submit(allApps)
+        updateClock()
     }
 
     private fun openApp(pkg: String) {
@@ -133,12 +124,7 @@ class HomeActivity : AppCompatActivity() {
                 when (which) {
                     0 -> openApp(pkg)
                     1 -> {
-                        val added = HomePrefs.toggleFavorite(this, pkg)
-                        Toast.makeText(
-                            this,
-                            if (added) "Adicionado aos favoritos" else "Removido dos favoritos",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        HomePrefs.toggleFavorite(this, pkg)
                         refresh()
                     }
                     2 -> {
@@ -157,69 +143,111 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
-    inner class RowAdapter : RecyclerView.Adapter<RowAdapter.RowVH>() {
-        private var rows = listOf<HomePrefs.Row>()
+    private fun glowColor(drawable: Drawable?): Int {
+        if (drawable == null) return Color.parseColor("#4C8DFF")
+        return try {
+            val bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, 24, 24)
+            drawable.draw(canvas)
+
+            var r = 0
+            var g = 0
+            var b = 0
+            var count = 0
+
+            for (x in 0 until 24) {
+                for (y in 0 until 24) {
+                    val pixel = bitmap.getPixel(x, y)
+                    if (Color.alpha(pixel) > 40) {
+                        r += Color.red(pixel)
+                        g += Color.green(pixel)
+                        b += Color.blue(pixel)
+                        count++
+                    }
+                }
+            }
+
+            bitmap.recycle()
+
+            if (count == 0) Color.parseColor("#4C8DFF")
+            else Color.rgb(r / count, g / count, b / count)
+        } catch (e: Exception) {
+            Color.parseColor("#4C8DFF")
+        }
+    }
+
+    private fun applyFocus(v: View, focused: Boolean, color: Int) {
+        val scale = if (focused) 1.10f else 1.0f
+        ObjectAnimator.ofFloat(v, View.SCALE_X, scale).setDuration(120).start()
+        ObjectAnimator.ofFloat(v, View.SCALE_Y, scale).setDuration(120).start()
+
+        v.background?.setTint(if (focused) color else Color.parseColor("#141B26"))
+    }
+
+    inner class DockAdapter : RecyclerView.Adapter<DockAdapter.VH>() {
         private var apps = listOf<AppInfo>()
 
-        fun submit(newRows: List<HomePrefs.Row>, newApps: List<AppInfo>) {
-            rows = newRows
+        fun submit(newApps: List<AppInfo>) {
             apps = newApps
             notifyDataSetChanged()
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowVH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_row, parent, false)
-            return RowVH(v)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            return VH(LayoutInflater.from(parent.context).inflate(R.layout.item_dock_app, parent, false))
         }
 
-        override fun getItemCount() = rows.size
+        override fun getItemCount() = apps.size
 
-        override fun onBindViewHolder(holder: RowVH, position: Int) {
-            val row = rows[position]
-            holder.title.text = row.title
-            holder.apps.layoutManager = LinearLayoutManager(this@HomeActivity, RecyclerView.HORIZONTAL, false)
-            holder.apps.adapter = AppAdapter(row, apps)
-        }
-
-        inner class RowVH(v: View) : RecyclerView.ViewHolder(v) {
-            val title: TextView = v.findViewById(R.id.title)
-            val apps: RecyclerView = v.findViewById(R.id.apps)
-        }
-    }
-
-    inner class AppAdapter(private val row: HomePrefs.Row, private val apps: List<AppInfo>) :
-        RecyclerView.Adapter<AppAdapter.AppVH>() {
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppVH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
-            return AppVH(v)
-        }
-
-        override fun getItemCount(): Int {
-            return if (row.id == "apps") apps.size else row.apps.size
-        }
-
-        override fun onBindViewHolder(holder: AppVH, position: Int) {
-            val pkg = if (row.id == "apps") apps[position].pkg else row.apps[position]
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val app = apps[position]
             val pm = packageManager
-            val info = try { pm.getApplicationInfo(pkg, 0) } catch (e: Exception) { return }
-            holder.name.text = pm.getApplicationLabel(info).toString()
-            holder.icon.setImageDrawable(pm.getApplicationIcon(pkg))
+            holder.icon.setImageDrawable(pm.getApplicationIcon(app.pkg))
 
-            holder.itemView.setOnFocusChangeListener { v, focused ->
-                val scale = if (focused) 1.08f else 1.0f
-                ObjectAnimator.ofFloat(v, View.SCALE_X, scale).setDuration(120).start()
-                ObjectAnimator.ofFloat(v, View.SCALE_Y, scale).setDuration(120).start()
-            }
-
-            holder.itemView.setOnClickListener { openApp(pkg) }
+            val color = glowColor(pm.getApplicationIcon(app.pkg))
+            holder.itemView.setOnFocusChangeListener { v, focused -> applyFocus(v, focused, color) }
+            holder.itemView.setOnClickListener { openApp(app.pkg) }
             holder.itemView.setOnLongClickListener {
-                showAppOptions(pkg)
+                showAppOptions(app.pkg)
                 true
             }
         }
 
-        inner class AppVH(v: View) : RecyclerView.ViewHolder(v) {
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.icon)
+        }
+    }
+
+    inner class GridAdapter : RecyclerView.Adapter<GridAdapter.VH>() {
+        private var apps = listOf<AppInfo>()
+
+        fun submit(newApps: List<AppInfo>) {
+            apps = newApps
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            return VH(LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false))
+        }
+
+        override fun getItemCount() = apps.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val app = apps[position]
+            val pm = packageManager
+            holder.name.text = app.label
+            holder.icon.setImageDrawable(pm.getApplicationIcon(app.pkg))
+
+            val color = glowColor(pm.getApplicationIcon(app.pkg))
+            holder.itemView.setOnFocusChangeListener { v, focused -> applyFocus(v, focused, color) }
+            holder.itemView.setOnClickListener { openApp(app.pkg) }
+            holder.itemView.setOnLongClickListener {
+                showAppOptions(app.pkg)
+                true
+            }
+        }
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.icon)
             val name: TextView = v.findViewById(R.id.name)
         }
