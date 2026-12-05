@@ -2,19 +2,19 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="16dp"
-    android:background="@drawable/bg_card"
+    android:layout_marginBottom="22dp"
+    android:background="@drawable/bg_icon_focus"
     android:clickable="true"
     android:focusable="true"
     android:foreground="@drawable/bg_focus"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="18dp">
 
     <ImageView
         android:id="@+id/icon"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
         android:contentDescription="@null" />
 
     <TextView
@@ -22,9 +22,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
+        android:alpha="0"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="2"
         android:textColor="@color/text_primary"
-        android:textSize="15sp" />
+        android:textSize="16sp"
+        android:visibility="gone" />
 </LinearLayout>
