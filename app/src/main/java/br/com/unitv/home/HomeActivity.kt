@@ -198,33 +198,33 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyFocus(holder: AppVH, focused: Boolean, color: Int) {
+    private fun applyGridFocus(view: View, name: TextView, focused: Boolean, color: Int) {
         val scale = if (focused) 1.16f else 1.0f
-        ObjectAnimator.ofFloat(holder.itemView, View.SCALE_X, scale).setDuration(150).start()
-        ObjectAnimator.ofFloat(holder.itemView, View.SCALE_Y, scale).setDuration(150).start()
+        ObjectAnimator.ofFloat(view, View.SCALE_X, scale).setDuration(150).start()
+        ObjectAnimator.ofFloat(view, View.SCALE_Y, scale).setDuration(150).start()
 
         if (focused) {
-            holder.itemView.background?.setTint(Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)))
-            holder.itemView.foreground?.setTint(color)
-            holder.name.visibility = View.VISIBLE
+            view.background?.setTint(Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)))
+            view.foreground?.setTint(color)
+            name.visibility = View.VISIBLE
         } else {
-            holder.itemView.background?.setTint(Color.TRANSPARENT)
-            holder.itemView.foreground?.setTint(Color.TRANSPARENT)
-            holder.name.visibility = View.GONE
+            view.background?.setTint(Color.TRANSPARENT)
+            view.foreground?.setTint(Color.TRANSPARENT)
+            name.visibility = View.GONE
         }
     }
 
-    private fun applyDockFocus(holder: DockVH, focused: Boolean, color: Int) {
+    private fun applyDockFocus(view: View, focused: Boolean, color: Int) {
         val scale = if (focused) 1.18f else 1.0f
-        ObjectAnimator.ofFloat(holder.itemView, View.SCALE_X, scale).setDuration(150).start()
-        ObjectAnimator.ofFloat(holder.itemView, View.SCALE_Y, scale).setDuration(150).start()
+        ObjectAnimator.ofFloat(view, View.SCALE_X, scale).setDuration(150).start()
+        ObjectAnimator.ofFloat(view, View.SCALE_Y, scale).setDuration(150).start()
 
         if (focused) {
-            holder.itemView.background?.setTint(Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)))
-            holder.itemView.foreground?.setTint(color)
+            view.background?.setTint(Color.argb(120, Color.red(color), Color.green(color), Color.blue(color)))
+            view.foreground?.setTint(color)
         } else {
-            holder.itemView.background?.setTint(Color.TRANSPARENT)
-            holder.itemView.foreground?.setTint(Color.TRANSPARENT)
+            view.background?.setTint(Color.TRANSPARENT)
+            view.foreground?.setTint(Color.TRANSPARENT)
         }
     }
 
@@ -248,7 +248,9 @@ class HomeActivity : AppCompatActivity() {
             holder.icon.setImageDrawable(pm.getApplicationIcon(app.pkg))
 
             val color = glowColor(pm.getApplicationIcon(app.pkg))
-            holder.itemView.setOnFocusChangeListener { _, focused -> applyDockFocus(holder, focused, color) }
+            holder.itemView.setOnFocusChangeListener { _, focused ->
+                applyDockFocus(holder.itemView, focused, color)
+            }
             holder.itemView.setOnClickListener { openApp(app.pkg) }
             holder.itemView.setOnLongClickListener {
                 showAppOptions(app.pkg)
@@ -282,7 +284,9 @@ class HomeActivity : AppCompatActivity() {
             holder.icon.setImageDrawable(pm.getApplicationIcon(app.pkg))
 
             val color = glowColor(pm.getApplicationIcon(app.pkg))
-            holder.itemView.setOnFocusChangeListener { _, focused -> applyFocus(holder, focused, color) }
+            holder.itemView.setOnFocusChangeListener { _, focused ->
+                applyGridFocus(holder.itemView, holder.name, focused, color)
+            }
             holder.itemView.setOnClickListener { openApp(app.pkg) }
             holder.itemView.setOnLongClickListener {
                 showAppOptions(app.pkg)
